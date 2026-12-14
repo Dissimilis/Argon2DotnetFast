@@ -73,6 +73,38 @@ public sealed unsafe class KernelBodyTests(ITestOutputHelper output)
         });
     }
 
+    [Fact]
+    public void StreamedBlocksMatchScalarAndCarryThePreviousBlock()
+    {
+        if (!Avx512VlBody.IsSupported) return;
+        WithBuffers((blocks, scalarScratch, scratch) =>
+        {
+            ulong* previous = blocks, reference = blocks + 128;
+            ulong* expected = blocks + 256, actual = blocks + 640;
+            ulong* carry = scratch + Argon2Core.CarryAt;
+            var random = new Random(8192);
+            for (int n = 0; n < 32; n++)
+            {
+                Fill(random, previous, n);
+                Fill(random, reference, n + 1);
+                Prepare(random, scratch, blocks, hint: true);
+                ScalarBody(previous, reference, expected, scalarScratch, false);
+                ScalarBody(expected, previous, expected + 128, scalarScratch, false);
+                ScalarBody(expected + 128, expected, expected + 256, scalarScratch, false);
+
+                Avx512VlBody.Stream(previous, reference, actual, scratch);
+                Avx512VlBody.Stream(carry, previous, actual + 128, scratch);
+                Avx512VlBody.Stream(carry, actual, actual + 256, scratch);
+                System.Runtime.Intrinsics.X86.Sse.StoreFence();
+
+                for (int i = 0; i < 3; i++)
+                    AssertSameBlock(expected + i * 128, actual + i * 128, $"stream {n}, block {i}");
+                AssertSameBlock(expected + 256, carry, $"carry {n}");
+                AssertNextReference(scratch, carry[0], $"stream {n}");
+            }
+        });
+    }
+
     // The address generator compresses the address block into itself, after the zero block.
     [Fact]
     public void EverySupportedBodyMatchesScalarWhenReferenceIsTheDestination()

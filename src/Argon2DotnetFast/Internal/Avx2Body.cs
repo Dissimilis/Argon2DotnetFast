@@ -7,7 +7,7 @@ namespace Argon2DotnetFast.Internal;
 
 // The 256-bit round of phc-winner opt.c: a row unit is two rows of four words per register,
 // a column unit is two columns, four words of each row. 2 chains per loop iteration,
-// in opt.c macro order.
+// in opt.c macro order. The diagonal keeps b in place because its rotate finishes last.
 // The next block's reference is prefetched: at the top when FillSegment already knows it,
 // and otherwise as soon as the first column iteration has made word 0 of this block final.
 internal static unsafe class Avx2Body
@@ -109,40 +109,40 @@ internal static unsafe class Avx2Body
             c01 = BlaMka(c01, d01);
             b01 ^= c01;
             b01 = Avx2.ShiftRightLogical(b01, 63) ^ (b01 + b01);
-            Vector256<ulong> b00d = Avx2.Permute4x64(b00, 0x39), c00d = Avx2.Permute4x64(c00, 0x4E), d00d = Avx2.Permute4x64(d00, 0x93);
-            Vector256<ulong> b01d = Avx2.Permute4x64(b01, 0x39), c01d = Avx2.Permute4x64(c01, 0x4E), d01d = Avx2.Permute4x64(d01, 0x93);
-            a00 = BlaMka(a00, b00d);
-            d00d ^= a00;
+            Vector256<ulong> a00d = Avx2.Permute4x64(a00, 0x93), c00d = Avx2.Permute4x64(c00, 0x39), d00d = Avx2.Permute4x64(d00, 0x4E);
+            Vector256<ulong> a01d = Avx2.Permute4x64(a01, 0x93), c01d = Avx2.Permute4x64(c01, 0x39), d01d = Avx2.Permute4x64(d01, 0x4E);
+            a00d = BlaMka(a00d, b00);
+            d00d ^= a00d;
             d00d = Avx2.Shuffle(d00d.AsUInt32(), 0xB1).AsUInt64();
             c00d = BlaMka(c00d, d00d);
-            b00d ^= c00d;
-            b00d = Avx2.Shuffle(b00d.AsByte(), r24).AsUInt64();
-            a01 = BlaMka(a01, b01d);
-            d01d ^= a01;
+            b00 ^= c00d;
+            b00 = Avx2.Shuffle(b00.AsByte(), r24).AsUInt64();
+            a01d = BlaMka(a01d, b01);
+            d01d ^= a01d;
             d01d = Avx2.Shuffle(d01d.AsUInt32(), 0xB1).AsUInt64();
             c01d = BlaMka(c01d, d01d);
-            b01d ^= c01d;
-            b01d = Avx2.Shuffle(b01d.AsByte(), r24).AsUInt64();
-            a00 = BlaMka(a00, b00d);
-            d00d ^= a00;
+            b01 ^= c01d;
+            b01 = Avx2.Shuffle(b01.AsByte(), r24).AsUInt64();
+            a00d = BlaMka(a00d, b00);
+            d00d ^= a00d;
             d00d = Avx2.Shuffle(d00d.AsByte(), r16).AsUInt64();
             c00d = BlaMka(c00d, d00d);
-            b00d ^= c00d;
-            b00d = Avx2.ShiftRightLogical(b00d, 63) ^ (b00d + b00d);
-            a01 = BlaMka(a01, b01d);
-            d01d ^= a01;
+            b00 ^= c00d;
+            b00 = Avx2.ShiftRightLogical(b00, 63) ^ (b00 + b00);
+            a01d = BlaMka(a01d, b01);
+            d01d ^= a01d;
             d01d = Avx2.Shuffle(d01d.AsByte(), r16).AsUInt64();
             c01d = BlaMka(c01d, d01d);
-            b01d ^= c01d;
-            b01d = Avx2.ShiftRightLogical(b01d, 63) ^ (b01d + b01d);
-            Avx.Store(pw, a00);
-            Avx.Store(pw + 4, Avx2.Permute4x64(b00d, 0x93));
-            Avx.Store(pw + 8, Avx2.Permute4x64(c00d, 0x4E));
-            Avx.Store(pw + 12, Avx2.Permute4x64(d00d, 0x39));
-            Avx.Store(pw + 16, a01);
-            Avx.Store(pw + 20, Avx2.Permute4x64(b01d, 0x93));
-            Avx.Store(pw + 24, Avx2.Permute4x64(c01d, 0x4E));
-            Avx.Store(pw + 28, Avx2.Permute4x64(d01d, 0x39));
+            b01 ^= c01d;
+            b01 = Avx2.ShiftRightLogical(b01, 63) ^ (b01 + b01);
+            Avx.Store(pw, Avx2.Permute4x64(a00d, 0x39));
+            Avx.Store(pw + 4, b00);
+            Avx.Store(pw + 8, Avx2.Permute4x64(c00d, 0x93));
+            Avx.Store(pw + 12, Avx2.Permute4x64(d00d, 0x4E));
+            Avx.Store(pw + 16, Avx2.Permute4x64(a01d, 0x39));
+            Avx.Store(pw + 20, b01);
+            Avx.Store(pw + 24, Avx2.Permute4x64(c01d, 0x93));
+            Avx.Store(pw + 28, Avx2.Permute4x64(d01d, 0x4E));
         }
         byte* following = null;
         for (int k = 0; k < 4; k++)
@@ -181,40 +181,40 @@ internal static unsafe class Avx2Body
             c01 = BlaMka(c01, d01);
             b01 ^= c01;
             b01 = Avx2.ShiftRightLogical(b01, 63) ^ (b01 + b01);
-            Vector256<ulong> b00d = Pair(b00, b01), b01d = Pair(b01, b00);
-            Vector256<ulong> d00d = Pair(d01, d00), d01d = Pair(d00, d01);
-            a00 = BlaMka(a00, b00d);
-            d00d ^= a00;
-            d00d = Avx2.Shuffle(d00d.AsUInt32(), 0xB1).AsUInt64();
-            c01 = BlaMka(c01, d00d);
-            b00d ^= c01;
-            b00d = Avx2.Shuffle(b00d.AsByte(), r24).AsUInt64();
-            a01 = BlaMka(a01, b01d);
-            d01d ^= a01;
-            d01d = Avx2.Shuffle(d01d.AsUInt32(), 0xB1).AsUInt64();
-            c00 = BlaMka(c00, d01d);
-            b01d ^= c00;
-            b01d = Avx2.Shuffle(b01d.AsByte(), r24).AsUInt64();
-            a00 = BlaMka(a00, b00d);
-            d00d ^= a00;
-            d00d = Avx2.Shuffle(d00d.AsByte(), r16).AsUInt64();
-            c01 = BlaMka(c01, d00d);
-            b00d ^= c01;
-            b00d = Avx2.ShiftRightLogical(b00d, 63) ^ (b00d + b00d);
-            a01 = BlaMka(a01, b01d);
-            d01d ^= a01;
-            d01d = Avx2.Shuffle(d01d.AsByte(), r16).AsUInt64();
-            c00 = BlaMka(c00, d01d);
-            b01d ^= c00;
-            b01d = Avx2.ShiftRightLogical(b01d, 63) ^ (b01d + b01d);
-            Avx.Store(pd, a00 ^ Avx.LoadVector256(ps));
-            Avx.Store(pd + 16, a01 ^ Avx.LoadVector256(ps + 16));
-            Avx.Store(pd + 32, Pair(b01d, b00d) ^ Avx.LoadVector256(ps + 32));
-            Avx.Store(pd + 48, Pair(b00d, b01d) ^ Avx.LoadVector256(ps + 48));
-            Avx.Store(pd + 64, c00 ^ Avx.LoadVector256(ps + 64));
-            Avx.Store(pd + 80, c01 ^ Avx.LoadVector256(ps + 80));
-            Avx.Store(pd + 96, Pair(d00d, d01d) ^ Avx.LoadVector256(ps + 96));
-            Avx.Store(pd + 112, Pair(d01d, d00d) ^ Avx.LoadVector256(ps + 112));
+            Vector256<ulong> a00d = Pair(a01, a00), a01d = Pair(a00, a01);
+            Vector256<ulong> c00d = Pair(c00, c01), c01d = Pair(c01, c00);
+            a00d = BlaMka(a00d, b00);
+            d01 ^= a00d;
+            d01 = Avx2.Shuffle(d01.AsUInt32(), 0xB1).AsUInt64();
+            c00d = BlaMka(c00d, d01);
+            b00 ^= c00d;
+            b00 = Avx2.Shuffle(b00.AsByte(), r24).AsUInt64();
+            a01d = BlaMka(a01d, b01);
+            d00 ^= a01d;
+            d00 = Avx2.Shuffle(d00.AsUInt32(), 0xB1).AsUInt64();
+            c01d = BlaMka(c01d, d00);
+            b01 ^= c01d;
+            b01 = Avx2.Shuffle(b01.AsByte(), r24).AsUInt64();
+            a00d = BlaMka(a00d, b00);
+            d01 ^= a00d;
+            d01 = Avx2.Shuffle(d01.AsByte(), r16).AsUInt64();
+            c00d = BlaMka(c00d, d01);
+            b00 ^= c00d;
+            b00 = Avx2.ShiftRightLogical(b00, 63) ^ (b00 + b00);
+            a01d = BlaMka(a01d, b01);
+            d00 ^= a01d;
+            d00 = Avx2.Shuffle(d00.AsByte(), r16).AsUInt64();
+            c01d = BlaMka(c01d, d00);
+            b01 ^= c01d;
+            b01 = Avx2.ShiftRightLogical(b01, 63) ^ (b01 + b01);
+            Avx.Store(pd, Pair(a00d, a01d) ^ Avx.LoadVector256(ps));
+            Avx.Store(pd + 16, Pair(a01d, a00d) ^ Avx.LoadVector256(ps + 16));
+            Avx.Store(pd + 32, b00 ^ Avx.LoadVector256(ps + 32));
+            Avx.Store(pd + 48, b01 ^ Avx.LoadVector256(ps + 48));
+            Avx.Store(pd + 64, Pair(c01d, c00d) ^ Avx.LoadVector256(ps + 64));
+            Avx.Store(pd + 80, Pair(c00d, c01d) ^ Avx.LoadVector256(ps + 80));
+            Avx.Store(pd + 96, d00 ^ Avx.LoadVector256(ps + 96));
+            Avx.Store(pd + 112, d01 ^ Avx.LoadVector256(ps + 112));
             if (k == 0 && scratch[265] != 0)
             {
                 // Word 0 of this block is final, so the next block's reference is known. Lines 0-7 now,

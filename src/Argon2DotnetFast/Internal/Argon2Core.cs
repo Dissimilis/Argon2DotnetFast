@@ -19,7 +19,9 @@ internal sealed class Argon2Core : ISliceWork
     // geometry NextReference needs; 273 the address the kernel computed, for the debug check.
     internal const int NextAt = 264, HintAt = 265, CheckAt = HintAt + 8;
     private const int AddressesAt = 384, InputAt = 512, ZeroAt = 640;
-    internal const int ScratchWords = 768;
+    // A streamed overwrite leaves the next iteration's previous block here.
+    internal const int CarryAt = ZeroAt + 128;
+    internal const int ScratchWords = CarryAt + 128;
 
     // Test hooks. SegmentFilled runs on the caller after each segment, so a test can make a hash fail
     // partway; ShareStarted runs on each thread as it starts its share of a slice.
@@ -146,29 +148,56 @@ internal sealed class Argon2Core : ISliceWork
         // On the data-independent path the next block's reference is found one block early, so the
         // kernel can start fetching it; -1 where the next address block does not exist yet.
         int carried = -1;
-        for (int i = start; i < segmentLength; i++)
+#if NET
+        bool stream = !xor && blockCount >= 32768 && Avx512VlBody.IsSupported;
+#else
+        bool stream = false;
+#endif
+        try
         {
-            int position = slice * segmentLength + i;
-            int current = lane * laneLength + position;
-            int previous = lane * laneLength + (position == 0 ? laneLength - 1 : position - 1);
-            int flat;
-            if (independent)
+            for (int i = start; i < segmentLength; i++)
             {
-                if (i % 128 == 0) NextAddresses(zero, input, addresses, scratch);
-                flat = carried >= 0 ? carried : ReferenceBlock(pass, slice, lane, i, addresses[i % 128]);
-                carried = i + 1 < segmentLength && (i + 1) % 128 != 0
-                    ? ReferenceBlock(pass, slice, lane, i + 1, addresses[(i + 1) % 128]) : -1;
+                int position = slice * segmentLength + i;
+                int current = lane * laneLength + position;
+                int previous = lane * laneLength + (position == 0 ? laneLength - 1 : position - 1);
+                int flat;
+                if (independent)
+                {
+                    if (i % 128 == 0) NextAddresses(zero, input, addresses, scratch);
+                    flat = carried >= 0 ? carried : ReferenceBlock(pass, slice, lane, i, addresses[i % 128]);
+                    carried = i + 1 < segmentLength && (i + 1) % 128 != 0
+                        ? ReferenceBlock(pass, slice, lane, i + 1, addresses[(i + 1) % 128]) : -1;
+                }
+                else
+                {
+                    flat = ReferenceBlock(pass, slice, lane, i, stream && i != start ? scratch[CarryAt] : arena.Block(previous)[0]);
+                    Debug.Assert(scratch[CheckAt] == 0 || scratch[CheckAt] == (ulong)arena.BlockPointer(flat));
+                    scratch[HintAt] = i + 1 < segmentLength ? (ulong)(i + 1) : 0UL;
+                }
+#if NET
+                if (stream)
+                {
+                    fixed (ulong* ptr = scratch)
+                    {
+                        ulong* prev = i == start ? arena.BlockPointer(previous) : ptr + CarryAt;
+                        scratch[NextAt] = (ulong)(carried < 0 ? prev : arena.BlockPointer(carried));
+                        Avx512VlBody.Stream(prev, arena.BlockPointer(flat), arena.BlockPointer(current), ptr);
+                    }
+                    continue;
+                }
+#endif
+                scratch[NextAt] = (ulong)arena.BlockPointer(carried >= 0 ? carried : previous);
+                Span<ulong> reference = arena.Block(flat);
+                if (xor) Kernel.FillXor(arena.Block(previous), reference, arena.Block(current), scratch);
+                else Kernel.Fill(arena.Block(previous), reference, arena.Block(current), scratch);
             }
-            else
-            {
-                flat = ReferenceBlock(pass, slice, lane, i, arena.Block(previous)[0]);
-                Debug.Assert(scratch[CheckAt] == 0 || scratch[CheckAt] == (ulong)arena.BlockPointer(flat));
-                scratch[HintAt] = i + 1 < segmentLength ? (ulong)(i + 1) : 0UL;
-            }
-            scratch[NextAt] = (ulong)arena.BlockPointer(carried >= 0 ? carried : previous);
-            Span<ulong> reference = arena.Block(flat);
-            if (xor) Kernel.FillXor(arena.Block(previous), reference, arena.Block(current), scratch);
-            else Kernel.Fill(arena.Block(previous), reference, arena.Block(current), scratch);
+        }
+        finally
+        {
+#if NET
+            // Other lanes may read these blocks after the slice barrier.
+            if (stream) System.Runtime.Intrinsics.X86.Sse.StoreFence();
+#endif
         }
     }
 

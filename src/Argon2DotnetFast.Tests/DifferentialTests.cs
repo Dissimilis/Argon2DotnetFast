@@ -42,6 +42,20 @@ public class DifferentialTests
         }
     }
 
+    // At 32 MiB AVX-512VL streams overwrites. V10 also overwrites on the second pass.
+    [Theory]
+    [InlineData(Argon2Type.D, Argon2Version.V10, 4)]
+    [InlineData(Argon2Type.I, Argon2Version.V10, 1)]
+    [InlineData(Argon2Type.Id, Argon2Version.V13, 4)]
+    public void BouncyCastleAtStreamingThreshold(Argon2Type type, Argon2Version version, int lanes)
+    {
+        Case c = Case.Random(new Random(32768), maxLanes: 4, versions: false) with
+        {
+            Parameters = new Argon2Parameters(type, 32 * 1024, 2, lanes, 32, version),
+        };
+        AssertSameTag(BouncyCastle(c), c.Ours(3), c);
+    }
+
     // libsodium through NSec: argon2id, version 19, p=1, 16-byte salt, no secret or data, tag >= 16.
     [Fact]
     public void NSecOnArgon2idSingleLane()
